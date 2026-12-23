@@ -12,9 +12,11 @@ import android.database.Cursor;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.view.Gravity;
 import android.widget.Button;
@@ -28,7 +30,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    private static final int SPEECH = 1, PERMS = 2;
+    private static final int SPEECH = 1, PERMS = 2, BACKGROUND = 3;
     private TextView status;
     private String pendingCall;
 
@@ -53,22 +55,74 @@ public class MainActivity extends Activity {
 
         root.addView(status);
         root.addView(talk);
+        Button on = new Button(this);
+        on.setText("Включить фоновый режим");
+        on.setOnClickListener(v -> startBackground());
+        Button off = new Button(this);
+        off.setText("Выключить фоновый режим");
+        off.setOnClickListener(v -> {
+            stopService(new Intent(this, ListenService.class));
+            say("Фоновый режим выключен");
+        });
+        root.addView(on);
+        root.addView(off);
         setContentView(root);
+        if (state == null) handle(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handle(intent);
+    }
+
+    /** Команда, услышанная в фоне. */
+    private void handle(Intent intent) {
+        String command = intent.getStringExtra("command");
+        if (command == null) return;
+        intent.removeExtra("command");
+        run(command);
+        if (command.contains("фонар")) moveTaskToBack(true);
+    }
+
+    private void startBackground() {
+        List<String> need = new ArrayList<>();
+        need.add(Manifest.permission.RECORD_AUDIO);
+        need.add(Manifest.permission.CALL_PHONE);
+        need.add(Manifest.permission.READ_CONTACTS);
+        if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS);
+        need.removeIf(p -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED);
+        if (!need.isEmpty()) {
+            boolean mic = need.contains(Manifest.permission.RECORD_AUDIO);
+            requestPermissions(need.toArray(new String[0]), BACKGROUND);
+            if (mic) return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            say("Разреши «Поверх других приложений», вернись и нажми кнопку ещё раз.");
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        startForegroundService(new Intent(this, ListenService.class));
+        say("Фоновый режим включён.\nСкажи: «ассистент, запусти телеграм».");
     }
 
     private void listen() {
+        ListenService.pause(true);
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
         try {
             startActivityForResult(i, SPEECH);
         } catch (ActivityNotFoundException e) {
+            ListenService.pause(false);
             status.setText("Нет распознавания речи. Установи приложение Google из Play Market.");
         }
     }
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        ListenService.pause(false);
         if (code != SPEECH || result != RESULT_OK || data == null) return;
         ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         if (r != null && !r.isEmpty()) run(r.get(0));
@@ -105,7 +159,8 @@ public class MainActivity extends Activity {
         say("Фонарика нет");
     }
 
-    private void alarm(String s) {
+    private void alarm(String spoken) {
+        String s = Text.numbers(spoken).replaceAll(" (часов|часа|час)(?= |$)", "");
         Matcher m = Pattern.compile("(\\d{1,2})(?:[: ](\\d{2}))?").matcher(s);
         if (!m.find()) { say("Скажи время, например: будильник на 7:30"); return; }
         int h = Integer.parseInt(m.group(1));
@@ -141,7 +196,7 @@ public class MainActivity extends Activity {
                     Manifest.permission.READ_CONTACTS}, PERMS);
             return;
         }
-        String digits = who.replaceAll("[ :]", "");
+        String digits = Text.numbers(who).replaceAll("[ :]", "");
         if (digits.matches("\\d{3,}")) { confirm(who, digits); return; }
 
         Map<String, String> exact = new LinkedHashMap<>(), partial = new LinkedHashMap<>();
@@ -180,6 +235,12 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         boolean ok = results.length > 0;
         for (int r : results) ok &= r == PackageManager.PERMISSION_GRANTED;
+        if (code == BACKGROUND) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                startBackground();
+            else say("Без микрофона фоновый режим не работает.");
+            return;
+        }
         if (code == PERMS && ok && pendingCall != null) call(pendingCall);
         else say("Без разрешений звонить не смогу. Включи их в настройках приложения.");
         pendingCall = null;

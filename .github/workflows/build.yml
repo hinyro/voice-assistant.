@@ -14,6 +14,13 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
+      - name: Скачать русскую модель распознавания
+        run: |
+          curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip
+          unzip -q model.zip
+          mkdir -p app/src/main/assets
+          mv vosk-model-small-ru-0.22 app/src/main/assets/model-ru
+          echo small-ru-0.22 > app/src/main/assets/model-ru/uuid
       - run: gradle :app:assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk voice.apk
       - run: gh release create "build-${{ github.run_number }}" voice.apk --title "Сборка ${{ github.run_number }}" --latest

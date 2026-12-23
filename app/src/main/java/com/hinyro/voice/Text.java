@@ -29,6 +29,35 @@ final class Text {
         return 1;
     }
 
+    /** Офлайн-распознавание пишет числа словами: "семь тридцать" -> "7 30". */
+    static String numbers(String s) {
+        String[] small = ("ноль один два три четыре пять шесть семь восемь девять десять одиннадцать "
+                + "двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать "
+                + "восемнадцать девятнадцать").split(" ");
+        String[] tens = {"двадцать", "тридцать", "сорок", "пятьдесят"};
+        java.util.List<String> words = java.util.Arrays.asList(small);
+        String[] in = s.split(" ");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < in.length; i++) {
+            String w = in[i].equals("одну") ? "один" : in[i];
+            int n = words.indexOf(w);
+            int t = java.util.Arrays.asList(tens).indexOf(w);
+            if (t >= 0) {
+                n = (t + 2) * 10;
+                int u = i + 1 < in.length ? words.indexOf(in[i + 1]) : -1;
+                if (u > 0 && u < 10) { n += u; i++; }
+            }
+            String res = n < 0 ? w : String.valueOf(n);
+            if (n == 0 && i + 1 < in.length) {
+                int u = words.indexOf(in[i + 1]);
+                if (u >= 0 && u < 10) { res = "0" + u; i++; }
+            }
+            if (out.length() > 0) out.append(' ');
+            out.append(res);
+        }
+        return out.toString();
+    }
+
     static String translit(String s) {
         String ru = "абвгдежзийклмнопрстуфхцчшщъыьэюя";
         String[] en = {"a","b","v","g","d","e","zh","z","i","y","k","l","m","n","o","p","r","s",
