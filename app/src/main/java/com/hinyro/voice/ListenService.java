@@ -115,7 +115,7 @@ public class ListenService extends Service implements RecognitionListener {
         Matcher wake = WAKE.matcher(text);
         String command;
         if (wake.find()) command = text.substring(wake.end()).trim();
-        else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
+        else if (ringingCall(text) || SystemClock.elapsedRealtime() < awakeUntil) command = text;
         else return;
         command = Text.clean(command);
         if (command.isEmpty()) return;
@@ -136,16 +136,21 @@ public class ListenService extends Service implements RecognitionListener {
         process(read(json, "text"));
     }
 
+    private boolean ringingCall(String command) {
+        return Text.callCommand(command) != 0 && ((AudioManager) getSystemService(AUDIO_SERVICE))
+                .getMode() == AudioManager.MODE_RINGTONE;
+    }
+
     private void process(String text) {
         if (text.isEmpty()) return;
         Matcher wake = WAKE.matcher(text);
         String command;
         boolean called = wake.find();
         if (called) command = text.substring(wake.end()).trim();
-        else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
+        else if (ringingCall(text) || SystemClock.elapsedRealtime() < awakeUntil) command = text;
         else return;
         command = Text.clean(command);
-        if (!called) {
+        if (!called && !ringingCall(command)) {
             if (command.matches("(спасибо|хватит|отбой|все)")) {
                 awakeUntil = 0;
                 Voice.say(this, "Хорошо");

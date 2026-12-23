@@ -1,6 +1,10 @@
 package com.hinyro.voice;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.telecom.TelecomManager;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
@@ -18,6 +22,8 @@ final class Quick {
     static String run(Context c, String s) {
         if (Text.isMessage(s)) return null;
         try {
+            int call = Text.callCommand(s);
+            if (call != 0) return phone(c, call > 0);
             if (s.matches("(выключи|останови|убери|поставь на паузу) (музыку|песню|трек)"))
                 return media(c, KeyEvent.KEYCODE_MEDIA_PAUSE, "Музыка на паузе");
             if (s.matches("((включи|выключи|отключи|зажги|потуши) )?фонар[а-я]*")) return torch(c, !(s.contains("выключ") || s.contains("отключ")));
@@ -40,6 +46,18 @@ final class Quick {
         } catch (Exception e) {
             return "Не получилось";
         }
+    }
+
+    private static String phone(Context c, boolean accept) {
+        if (c.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED)
+            return "Дайте разрешение на звонки: включите фоновый режим заново";
+        TelecomManager phone = (TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+        if (accept) {
+            phone.acceptRingingCall();
+            return "Принимаю";
+        }
+        if (Build.VERSION.SDK_INT < 28) return "На этой версии Андроид сбросить не могу";
+        return phone.endCall() ? "Сбрасываю" : "Сейчас нет звонка";
     }
 
     static void play(Context c) {

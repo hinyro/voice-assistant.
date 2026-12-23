@@ -115,6 +115,10 @@ public class MainActivity extends Activity {
                     Ai.prefs(this).edit().putString("playlist", m.group()).apply();
                     say("Плейлист сохранён");
                 })
+                .setNeutralButton("Автозапуск", (d, i) -> {
+                    say("Найдите Джарвис в списке и включите");
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                })
                 .setNegativeButton("Отмена", null).show();
     }
 
@@ -124,14 +128,16 @@ public class MainActivity extends Activity {
         if (link.isEmpty()) { say("Сначала добавьте ссылку кнопкой «Мой плейлист»"); return; }
         Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(link))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        say("Включаю плейлист");
+        boolean canPress = PlayService.enabled();
+        say(canPress ? "Включаю плейлист" : "Открываю плейлист. Чтобы я сам нажимал играть, включите это в плейлисте");
         try {
             startActivity(new Intent(view).setPackage("com.soundcloud.android"));
         } catch (ActivityNotFoundException e) {
             startActivity(view);
         }
         Context app = getApplicationContext();
-        new Handler(Looper.getMainLooper()).postDelayed(() -> Quick.play(app), 5000);
+        if (canPress) PlayService.pressPlay();
+        else new Handler(Looper.getMainLooper()).postDelayed(() -> Quick.play(app), 5000);
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -188,6 +194,7 @@ public class MainActivity extends Activity {
         need.add(Manifest.permission.RECORD_AUDIO);
         need.add(Manifest.permission.CALL_PHONE);
         need.add(Manifest.permission.READ_CONTACTS);
+        need.add(Manifest.permission.ANSWER_PHONE_CALLS);
         if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS);
         need.removeIf(p -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED);
         if (!need.isEmpty()) {

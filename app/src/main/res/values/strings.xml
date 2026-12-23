@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_help">Нажимает кнопку воспроизведения в SoundCloud, когда вы просите включить плейлист. Видит только экран SoundCloud.</string>
+</resources>
