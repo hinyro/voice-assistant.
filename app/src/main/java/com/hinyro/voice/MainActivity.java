@@ -12,6 +12,8 @@ import android.graphics.Color;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.ComponentName;
+import android.appwidget.AppWidgetManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.pm.PackageManager;
@@ -74,6 +76,12 @@ public class MainActivity extends Activity {
         button(root, "Выключить фоновый режим", false, v -> {
             stopService(new Intent(this, ListenService.class));
             say("Фоновый режим выключен");
+        });
+        button(root, "Добавить часы на экран", false, v -> {
+            AppWidgetManager widgets = AppWidgetManager.getInstance(this);
+            if (widgets.isRequestPinAppWidgetSupported())
+                widgets.requestPinAppWidget(new ComponentName(this, ClockWidget.class), null, null);
+            else say("Добавьте вручную: удерживайте пустое место на экране и выберите виджеты");
         });
         button(root, "Сменить голос", false, v -> Voice.nextVoice(this));
         button(root, "Ключ ИИ", false, v -> askKey());
@@ -183,6 +191,11 @@ public class MainActivity extends Activity {
 
     /** Команда, услышанная в фоне. */
     private void handle(Intent intent) {
+        if (intent.getBooleanExtra("listen", false)) {
+            intent.removeExtra("listen");
+            listen();
+            return;
+        }
         String command = intent.getStringExtra("command");
         if (command == null) return;
         intent.removeExtra("command");

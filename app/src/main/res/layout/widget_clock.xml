@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/card" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_card" android:gravity="center"
+    android:orientation="vertical" android:padding="12dp">
+    <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:format12Hour="H:mm" android:format24Hour="H:mm" android:includeFontPadding="false"
+        android:fontFamily="sans-serif-thin" android:textColor="#FFFFFF" android:textSize="60sp" />
+    <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:format12Hour="EEEE, d MMMM" android:format24Hour="EEEE, d MMMM"
+        android:fontFamily="sans-serif-medium" android:textColor="#8E8E93" android:textSize="14sp" />
+    <TextView android:id="@+id/talk" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:background="@drawable/widget_button"
+        android:paddingLeft="22dp" android:paddingRight="22dp" android:paddingTop="7dp"
+        android:paddingBottom="7dp" android:text="● Джарвис" android:textColor="#000000"
+        android:fontFamily="sans-serif-medium" android:textSize="14sp" />
+</LinearLayout>
