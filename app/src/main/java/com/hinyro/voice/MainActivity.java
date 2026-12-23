@@ -234,6 +234,15 @@ public class MainActivity extends Activity {
     }
 
     private void run(String spoken) {
+        run(spoken, true);
+    }
+
+    private void reply(String answer) {
+        if (answer.startsWith("КОМАНДА:")) run(answer.substring(8).trim(), false);
+        else say(answer);
+    }
+
+    private void run(String spoken, boolean askAi) {
         String s = Text.clean(Text.norm(spoken));
         status.setText("Ты сказал: " + spoken);
         try {
@@ -249,7 +258,8 @@ public class MainActivity extends Activity {
                 call(s.substring(s.indexOf(' ') + 1));
             else if (s.startsWith("запусти ") || s.startsWith("открой ") || s.startsWith("включи "))
                 openApp(s.substring(s.indexOf(' ') + 1));
-            else Ai.ask(this, spoken, this::say);
+            else if (askAi) Ai.ask(this, spoken, this::reply);
+            else say("Пока так не умею");
         } catch (Exception e) {
             say("Не получилось: " + e.getMessage());
         }
@@ -388,7 +398,7 @@ public class MainActivity extends Activity {
             if (s.contains("телеграм")) { share(text); return; }
         }
         // "Напиши стих про зиму" - это просьба к ИИ, а не сообщение.
-        if (s.startsWith("напиши ") && !s.contains("телеграм")) Ai.ask(this, s, this::say);
+        if (s.startsWith("напиши ") && !s.contains("телеграм")) Ai.ask(this, s, this::reply);
         else say("Не нашёл контакт. Скажите, например: напиши маме в телеграм привет");
     }
 

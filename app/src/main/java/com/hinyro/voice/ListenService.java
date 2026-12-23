@@ -168,12 +168,21 @@ public class ListenService extends Service implements RecognitionListener {
             return;
         }
         awakeUntil = SystemClock.elapsedRealtime() + WINDOW;
+        String direct = Quick.run(this, command);
+        if (direct != null) { Voice.say(this, direct); return; }
+        if (Text.isAction(command)) { execute(command); return; }
+        String question = command;
+        Ai.ask(this, question, reply -> {
+            if (destroyed) return;
+            if (reply.startsWith("КОМАНДА:"))
+                execute(Text.clean(Text.norm(reply.substring(8))));
+            else Voice.say(this, reply);
+        });
+    }
+
+    private void execute(String command) {
         String answer = Quick.run(this, command);
         if (answer != null) { Voice.say(this, answer); return; }
-        if (!Text.isAction(command)) {
-            Ai.ask(this, command, reply -> Voice.say(this, reply));
-            return;
-        }
         startActivity(new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP)
