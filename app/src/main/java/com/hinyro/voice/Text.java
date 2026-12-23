@@ -59,7 +59,7 @@ final class Text {
     }
 
     static boolean isAction(String s) {
-        return s.matches("(позвони|набери|запусти|открой|включи|напиши|отправь) .*")
+        return isPlaylist(s) || s.matches("(позвони|набери|запусти|открой|включи|напиши|отправь) .*")
                 || s.contains("будильник") || s.contains("таймер")
                 || s.contains("тикток") || s.contains("тик ток");
     }
@@ -70,6 +70,47 @@ final class Text {
                 .replaceAll("(^| )(сообщение|чат|переписку)( с| со)?(?= |$)", "")
                 .replaceAll("(^| )(в |во )?(телеграмм?[еу]?|telegram|тг)(?= |$)", "")
                 .trim().replaceAll("\\s+", " ");
+    }
+
+    /** Сравнивает по звучанию: "саундклауд" и "SoundCloud", "спотифай" и "Spotify". */
+    static double similar(String russian, String label) {
+        String a = sound(translit(norm(russian)));
+        double best = 0;
+        StringBuilder start = new StringBuilder();
+        for (String word : norm(label).split(" ")) {
+            start.append(word);
+            String b = sound(start.toString());
+            if (a.length() < 4 || b.length() < 3) continue;
+            best = Math.max(best, 1.0 - (double) distance(a, b) / Math.max(a.length(), b.length()));
+        }
+        return best;
+    }
+
+    private static String sound(String s) {
+        return s.replace(" ", "").replace("ou", "au").replace("ow", "au").replace("ph", "f")
+                .replace("ck", "k").replace("c", "k").replace("q", "k").replace("x", "ks")
+                .replace("ee", "i").replace("oo", "u").replace("y", "i").replace("w", "v")
+                .replaceAll("(.)\\1", "$1");
+    }
+
+    private static int distance(String a, String b) {
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int diagonal = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int up = row[j];
+                row[j] = Math.min(Math.min(row[j] + 1, row[j - 1] + 1),
+                        diagonal + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                diagonal = up;
+            }
+        }
+        return row[b.length()];
+    }
+
+    static boolean isPlaylist(String s) {
+        return s.matches("(включи|запусти|открой|поставь) (мой |мою )?(плейлист|музыку)( .*)?");
     }
 
     static String translit(String s) {
@@ -89,7 +130,7 @@ final class Text {
         String[][] map = {{"телеграм","telegram"},{"ютуб","youtube"},{"ватсап","whatsapp"},
                 {"вацап","whatsapp"},{"вайбер","viber"},{"инстаграм","instagram"},{"тик ток","tiktok"},
                 {"тикток","tiktok"},{"хром","chrome"},{"гугл","google"},{"спотифай","spotify"},
-                {"вайбере","viber"},{"телеграмм","telegram"},{"дискорд","discord"}};
+                {"вайбере","viber"},{"телеграмм","telegram"},{"дискорд","discord"},{"саундклауд","soundcloud"},{"саунд клауд","soundcloud"}};
         for (String[] m : map) if (m[0].equals(q)) return m[1];
         return null;
     }

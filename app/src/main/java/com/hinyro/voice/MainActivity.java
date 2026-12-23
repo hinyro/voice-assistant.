@@ -18,6 +18,9 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.Context;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.Settings;
@@ -70,6 +73,7 @@ public class MainActivity extends Activity {
         });
         button(root, "Сменить голос", false, v -> Voice.nextVoice(this));
         button(root, "Ключ ИИ", false, v -> askKey());
+        button(root, "Мой плейлист", false, v -> askPlaylist());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -94,6 +98,35 @@ public class MainActivity extends Activity {
                 .setNeutralButton("Получить ключ", (d, i) -> startActivity(new Intent(Intent.ACTION_VIEW,
                         Uri.parse("https://aistudio.google.com/apikey"))))
                 .setNegativeButton("Отмена", null).show();
+    }
+
+    private void askPlaylist() {
+        EditText input = new EditText(this);
+        input.setHint("Ссылка на плейлист SoundCloud");
+        input.setText(Ai.prefs(this).getString("playlist", ""));
+        new AlertDialog.Builder(this).setTitle("Мой плейлист").setView(input)
+                .setPositiveButton("Сохранить", (d, i) -> {
+                    Matcher m = Pattern.compile("https://\\S+").matcher(input.getText().toString());
+                    if (!m.find()) { say("Это не похоже на ссылку"); return; }
+                    Ai.prefs(this).edit().putString("playlist", m.group()).apply();
+                    say("Плейлист сохранён");
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    /** Открывает плейлист и через несколько секунд нажимает "играть", как кнопка на наушниках. */
+    private void playlist() {
+        String link = Ai.prefs(this).getString("playlist", "");
+        if (link.isEmpty()) { say("Сначала добавьте ссылку кнопкой «Мой плейлист»"); return; }
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
+        say("Включаю плейлист");
+        try {
+            startActivity(new Intent(view).setPackage("com.soundcloud.android"));
+        } catch (ActivityNotFoundException e) {
+            startActivity(view);
+        }
+        Context app = getApplicationContext();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> Quick.play(app), 5000);
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -194,6 +227,7 @@ public class MainActivity extends Activity {
         try {
             String answer = Quick.run(this, s);
             if (answer != null) say(answer);
+            else if (Text.isPlaylist(s)) playlist();
             else if (s.contains("тикток") || s.contains("тик ток")) tiktok(s);
             else if (s.matches("(напиши|отправь) .*") || s.matches("открой (чат|переписку) .*")) chat(s);
             else if (s.contains("таймер")) timer(s);
@@ -248,6 +282,13 @@ public class MainActivity extends Activity {
             int score = Math.max(Text.score(name, label), Text.score(Text.translit(name), label));
             if (alias != null) score = Math.max(score, Text.score(alias, label));
             if (score > bestScore) { best = app; bestScore = score; }
+        }
+        if (best == null) {
+            double closest = 0.7;
+            for (ResolveInfo app : pm.queryIntentActivities(main, 0)) {
+                double likeness = Text.similar(name, app.loadLabel(pm).toString());
+                if (likeness > closest) { best = app; closest = likeness; }
+            }
         }
         if (best == null) { say("Не нашёл приложение: " + name); return; }
         say("Открываю " + best.loadLabel(pm));

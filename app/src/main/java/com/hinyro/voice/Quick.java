@@ -39,6 +39,10 @@ final class Quick {
         }
     }
 
+    static void play(Context c) {
+        media(c, KeyEvent.KEYCODE_MEDIA_PLAY, "");
+    }
+
     private static String media(Context c, int key, String answer) {
         AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
