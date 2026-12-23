@@ -1,0 +1,81 @@
+package com.hinyro.voice;
+
+import android.content.Context;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.os.BatteryManager;
+import android.view.KeyEvent;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Команды, для которых не нужно открывать приложение. */
+final class Quick {
+    /** Возвращает ответ или null, если команда не из этого списка. */
+    static String run(Context c, String s) {
+        try {
+            if (s.contains("фонар")) return torch(c, !(s.contains("выключ") || s.contains("отключ")));
+            if (s.contains("громч") || s.contains("тише") || s.contains("громкост") || s.contains("звук"))
+                return volume(c, s);
+            Locale ru = new Locale("ru");
+            if (s.contains("сколько врем") || s.contains("который час"))
+                return "Сейчас " + new SimpleDateFormat("H:mm", ru).format(new Date());
+            if (s.contains("какое число") || s.contains("какой день") || s.contains("какая дата"))
+                return "Сегодня " + new SimpleDateFormat("EEEE, d MMMM", ru).format(new Date());
+            if (s.contains("заряд") || s.contains("батаре"))
+                return "Заряд " + ((BatteryManager) c.getSystemService(Context.BATTERY_SERVICE))
+                        .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " процентов";
+            if (s.startsWith("следующ")) return media(c, KeyEvent.KEYCODE_MEDIA_NEXT, "Следующий трек");
+            if (s.startsWith("предыдущ")) return media(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Предыдущий трек");
+            if (s.equals("пауза") || s.equals("стоп")) return media(c, KeyEvent.KEYCODE_MEDIA_PAUSE, "Пауза");
+            if (s.startsWith("продолж")) return media(c, KeyEvent.KEYCODE_MEDIA_PLAY, "Продолжаю");
+            if (s.contains("монет")) return Math.random() < 0.5 ? "Орёл" : "Решка";
+            if (s.startsWith("привет")) return "Здравствуйте. Чем помочь?";
+            if (s.startsWith("как дела")) return "Отлично, жду ваших команд";
+            return null;
+        } catch (Exception e) {
+            return "Не получилось";
+        }
+    }
+
+    private static String media(Context c, int key, String answer) {
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key));
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, key));
+        return answer;
+    }
+
+    private static String volume(Context c, String s) {
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        int stream = AudioManager.STREAM_MUSIC;
+        int max = am.getStreamMaxVolume(stream), now = am.getStreamVolume(stream);
+        int step = Math.max(1, max / 5);
+        Matcher m = Pattern.compile("\\d+").matcher(Text.numbers(s).replace("сто", "100"));
+        int value;
+        if (m.find()) value = Math.round(max * Math.min(100, Integer.parseInt(m.group())) / 100f);
+        else if (s.contains("максим") || s.contains("полную")) value = max;
+        else if (s.contains("громч") || s.contains("прибав") || s.contains("увелич")) value = now + step;
+        else if (s.contains("тише") || s.contains("убав") || s.contains("уменьш")) value = now - step;
+        else if (s.contains("выключ") || s.contains("убери")) value = 0;
+        else if (s.contains("включи")) value = max / 2;
+        else return "Громкость " + Math.round(100f * now / max) + " процентов";
+        value = Math.max(0, Math.min(max, value));
+        am.setStreamVolume(stream, value, AudioManager.FLAG_SHOW_UI);
+        return "Громкость " + Math.round(100f * value / max) + " процентов";
+    }
+
+    private static String torch(Context c, boolean on) throws Exception {
+        CameraManager cm = (CameraManager) c.getSystemService(Context.CAMERA_SERVICE);
+        for (String id : cm.getCameraIdList()) {
+            Boolean flash = cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+            if (flash != null && flash) {
+                cm.setTorchMode(id, on);
+                return on ? "Фонарик включён" : "Фонарик выключен";
+            }
+        }
+        return "Фонарика нет";
+    }
+}

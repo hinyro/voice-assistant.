@@ -7,11 +7,11 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.media.AudioManager;
-import android.media.ToneGenerator;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.SystemClock;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
@@ -19,10 +19,12 @@ import org.vosk.android.RecognitionListener;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
-/** Слушает микрофон и ждёт слово "ассистент". Всё распознаётся на телефоне. */
+/** Слушает микрофон и ждёт слово "Джарвис". Всё распознаётся на телефоне. */
 public class ListenService extends Service implements RecognitionListener {
     private static final String CHANNEL = "listen";
     private static ListenService running;
+    /** Модель может услышать "Джарвис" по-разному. */
+    private static final Pattern WAKE = Pattern.compile("(^| )(джарвис|джарвиз|джервис|джервиз|жарвис|чарвис|джарви|дарвис|джар вис)(?= |$)");
     private Model model;
     private SpeechService speech;
     private boolean started, destroyed;
@@ -55,7 +57,7 @@ public class ListenService extends Service implements RecognitionListener {
             try {
                 speech = new SpeechService(new Recognizer(model, 16000f), 16000f);
                 speech.startListening(this);
-                show("Скажи «ассистент» и команду");
+                show("Скажи «Джарвис» и команду");
             } catch (Exception e) {
                 show("Микрофон недоступен");
             }
@@ -70,7 +72,7 @@ public class ListenService extends Service implements RecognitionListener {
                 new Intent(this, ListenService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("Голос").setContentText(text)
+                .setContentTitle("Джарвис").setContentText(text)
                 .setContentIntent(open).setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, "Выключить", stop).build())
                 .build();
@@ -86,29 +88,23 @@ public class ListenService extends Service implements RecognitionListener {
         try { text = Text.norm(new JSONObject(json).optString("text")); }
         catch (Exception e) { return; }
         if (text.isEmpty()) return;
-        int at = text.indexOf("ассистент");
+        Matcher wake = WAKE.matcher(text);
         String command;
-        if (at >= 0) {
-            int space = text.indexOf(' ', at);
-            command = space < 0 ? "" : text.substring(space + 1);
+        if (wake.find()) {
+            command = text.substring(wake.end()).trim();
         } else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
         else return;
         if (command.isEmpty()) {
             awakeUntil = SystemClock.elapsedRealtime() + 8000;
-            beep();
+            Voice.say(this, "Слушаю");
             return;
         }
         awakeUntil = 0;
-        beep();
+        String answer = Quick.run(this, command);
+        if (answer != null) { Voice.say(this, answer); return; }
         startActivity(new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra("command", command));
-    }
-
-    private void beep() {
-        ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 70);
-        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
-        new android.os.Handler(getMainLooper()).postDelayed(tone::release, 400);
     }
 
     @Override public void onPartialResult(String json) {}

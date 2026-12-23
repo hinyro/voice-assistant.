@@ -2,15 +2,18 @@ package com.hinyro.voice;
 
 import android.Manifest;
 import android.app.Activity;
+import android.widget.ScrollView;
+import android.widget.FrameLayout;
+import android.view.View;
+import android.view.MotionEvent;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.Color;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
-import android.hardware.camera2.CameraCharacteristics;
-import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,7 +22,6 @@ import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.view.Gravity;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -37,37 +39,78 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(Color.BLACK);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        root.setPadding(48, 48, 48, 48);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(28), dp(48), dp(28), dp(28));
 
-        status = new TextView(this);
-        status.setTextSize(18);
-        status.setGravity(Gravity.CENTER);
-        status.setText("Нажми кнопку и скажи, например:\n\nзапусти телеграм\nпозвони маме\n"
-                + "включи фонарик\nпоставь будильник на 7:30");
+        root.addView(text("Джарвис", 40, 800, Color.WHITE));
+        root.addView(text("голосовой помощник", 15, 400, 0xFF8E8E93));
 
-        Button talk = new Button(this);
-        talk.setText("🎤 Говорить");
-        talk.setTextSize(28);
-        talk.setOnClickListener(v -> listen());
+        status = text("Скажите, например:\n\nзапусти телеграм\nпозвони маме\nсколько времени\n"
+                + "сделай громче\nтаймер на 10 минут", 18, 500, Color.WHITE);
+        status.setPadding(dp(20), dp(24), dp(20), dp(24));
+        status.setBackground(round(0xCC1C1C1E, 0));
+        LinearLayout.LayoutParams card = new LinearLayout.LayoutParams(-1, -2);
+        card.topMargin = dp(28);
+        root.addView(status, card);
 
-        root.addView(status);
-        root.addView(talk);
-        Button on = new Button(this);
-        on.setText("Включить фоновый режим");
-        on.setOnClickListener(v -> startBackground());
-        Button off = new Button(this);
-        off.setText("Выключить фоновый режим");
-        off.setOnClickListener(v -> {
+        root.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        button(root, "Говорить", true, v -> listen());
+        button(root, "Включить фоновый режим", false, v -> startBackground());
+        button(root, "Выключить фоновый режим", false, v -> {
             stopService(new Intent(this, ListenService.class));
             say("Фоновый режим выключен");
         });
-        root.addView(on);
-        root.addView(off);
-        setContentView(root);
+        button(root, "Сменить голос", false, v -> Voice.nextVoice(this));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(root);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        frame.addView(new SnowView(this));
+        frame.addView(scroll);
+        setContentView(frame);
         if (state == null) handle(getIntent());
+    }
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+    private TextView text(String value, int size, int weight, int color) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setTypeface(Voice.font(this, weight));
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    private GradientDrawable round(int fill, int stroke) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(22));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private void button(LinearLayout root, String label, boolean primary, View.OnClickListener action) {
+        TextView b = text(label, primary ? 20 : 16, 700, primary ? Color.BLACK : Color.WHITE);
+        b.setBackground(round(primary ? Color.WHITE : 0xCC000000, primary ? 0 : 0x66FFFFFF));
+        b.setOnClickListener(action);
+        b.setOnTouchListener((v, e) -> {
+            boolean down = e.getAction() == MotionEvent.ACTION_DOWN
+                    || e.getAction() == MotionEvent.ACTION_MOVE;
+            v.animate().scaleX(down ? 0.96f : 1).scaleY(down ? 0.96f : 1).setDuration(100);
+            return false;
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(primary ? 62 : 52));
+        lp.topMargin = dp(12);
+        root.addView(b, lp);
     }
 
     @Override
@@ -82,7 +125,6 @@ public class MainActivity extends Activity {
         if (command == null) return;
         intent.removeExtra("command");
         run(command);
-        if (command.contains("фонар")) moveTaskToBack(true);
     }
 
     private void startBackground() {
@@ -104,7 +146,7 @@ public class MainActivity extends Activity {
             return;
         }
         startForegroundService(new Intent(this, ListenService.class));
-        say("Фоновый режим включён.\nСкажи: «ассистент, запусти телеграм».");
+        say("Фоновый режим включён.\nСкажи: «Джарвис, запусти телеграм».");
     }
 
     private void listen() {
@@ -132,7 +174,9 @@ public class MainActivity extends Activity {
         String s = Text.norm(spoken);
         status.setText("Ты сказал: " + spoken);
         try {
-            if (s.contains("фонар")) torch(!(s.contains("выключ") || s.contains("отключ")));
+            String answer = Quick.run(this, s);
+            if (answer != null) say(answer);
+            else if (s.contains("таймер")) timer(s);
             else if (s.contains("будильник")) alarm(s);
             else if (s.startsWith("позвони ") || s.startsWith("набери "))
                 call(s.substring(s.indexOf(' ') + 1));
@@ -144,19 +188,19 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void say(String msg) { status.setText(msg); }
+    private void say(String msg) {
+        status.setText(msg);
+        Voice.say(this, msg);
+    }
 
-    private void torch(boolean on) throws Exception {
-        CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
-        for (String id : cm.getCameraIdList()) {
-            Boolean flash = cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-            if (flash != null && flash) {
-                cm.setTorchMode(id, on);
-                say(on ? "Фонарик включён" : "Фонарик выключен");
-                return;
-            }
-        }
-        say("Фонарика нет");
+    private void timer(String spoken) {
+        Matcher m = Pattern.compile("\\d+").matcher(Text.numbers(spoken));
+        int n = m.find() ? Integer.parseInt(m.group()) : 1;
+        int seconds = spoken.contains("секунд") ? n : spoken.contains("час") ? n * 3600 : n * 60;
+        startActivity(new Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+        say("Таймер запущен");
     }
 
     private void alarm(String spoken) {
@@ -170,6 +214,7 @@ public class MainActivity extends Activity {
         startActivity(new Intent(AlarmClock.ACTION_SET_ALARM)
                 .putExtra(AlarmClock.EXTRA_HOUR, h)
                 .putExtra(AlarmClock.EXTRA_MINUTES, min));
+        say(String.format("Будильник на %d:%02d", h, min));
     }
 
     private void openApp(String name) {
@@ -185,6 +230,7 @@ public class MainActivity extends Activity {
             if (score > bestScore) { best = app; bestScore = score; }
         }
         if (best == null) { say("Не нашёл приложение: " + name); return; }
+        say("Открываю " + best.loadLabel(pm));
         startActivity(pm.getLaunchIntentForPackage(best.activityInfo.packageName));
     }
 
@@ -228,6 +274,7 @@ public class MainActivity extends Activity {
     }
 
     private void dial(String number) {
+        say("Звоню");
         startActivity(new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)));
     }
 

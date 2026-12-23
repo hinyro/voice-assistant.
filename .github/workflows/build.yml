@@ -21,6 +21,18 @@ jobs:
           mkdir -p app/src/main/assets
           mv vosk-model-small-ru-0.22 app/src/main/assets/model-ru
           echo small-ru-0.22 > app/src/main/assets/model-ru/uuid
+      - name: Шрифт
+        run: curl -fsSL -o app/src/main/assets/manrope.ttf "https://github.com/google/fonts/raw/main/ofl/manrope/Manrope%5Bwght%5D.ttf"
+      - name: Какие слова знает распознавание
+        run: |
+          for w in джарвис джервис жарвис чарвис дарвис телеграм ютуб фонарик; do
+            if grep -aq "$w" app/src/main/assets/model-ru/graph/Gr.fst; then echo "ЕСТЬ $w"; else echo "НЕТ $w"; fi
+          done
+      - uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
+      - run: |
+          mkdir -p ~/.android
+          test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Android Debug"
       - run: gradle :app:assembleDebug
       - run: cp app/build/outputs/apk/debug/app-debug.apk voice.apk
       - run: gh release create "build-${{ github.run_number }}" voice.apk --title "Сборка ${{ github.run_number }}" --latest
