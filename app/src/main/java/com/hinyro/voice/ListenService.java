@@ -8,7 +8,9 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,6 +31,9 @@ public class ListenService extends Service implements RecognitionListener {
     private SpeechService speech;
     private boolean started, destroyed;
     private long awakeUntil;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Runnable pending;
+    private String heard = "";
 
     static void pause(boolean on) {
         if (running != null && running.speech != null) running.speech.setPause(on);
@@ -82,11 +87,47 @@ public class ListenService extends Service implements RecognitionListener {
         getSystemService(NotificationManager.class).notify(1, note(text));
     }
 
+    private static String read(String json, String field) {
+        try { return Text.norm(new JSONObject(json).optString(field)); }
+        catch (Exception e) { return ""; }
+    }
+
+    private void cancelPending() {
+        if (pending != null) handler.removeCallbacks(pending);
+        pending = null;
+        heard = "";
+    }
+
+    /** Не ждём конца фразы от распознавания: если слова перестали меняться, выполняем. */
+    @Override
+    public void onPartialResult(String json) {
+        String text = read(json, "partial");
+        if (text.equals(heard)) return;
+        cancelPending();
+        heard = text;
+        Matcher wake = WAKE.matcher(text);
+        String command;
+        if (wake.find()) command = text.substring(wake.end()).trim();
+        else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
+        else return;
+        if (command.isEmpty()) return;
+        // Сообщения и вопросы диктуют с паузами, им даём больше времени.
+        boolean quick = Text.isAction(command) && !command.matches("(напиши|отправь) .*");
+        pending = () -> {
+            cancelPending();
+            if (speech != null) speech.reset();
+            process(text);
+        };
+        handler.postDelayed(pending, quick ? 600 : 1200);
+    }
+
     @Override
     public void onResult(String json) {
-        String text;
-        try { text = Text.norm(new JSONObject(json).optString("text")); }
-        catch (Exception e) { return; }
+        cancelPending();
+        process(read(json, "text"));
+    }
+
+    private void process(String text) {
         if (text.isEmpty()) return;
         Matcher wake = WAKE.matcher(text);
         String command;
@@ -111,7 +152,6 @@ public class ListenService extends Service implements RecognitionListener {
                 .putExtra("command", command));
     }
 
-    @Override public void onPartialResult(String json) {}
     @Override public void onFinalResult(String json) {}
     @Override public void onTimeout() {}
     @Override public void onError(Exception e) { show("Ошибка микрофона, включи режим заново"); }
@@ -119,6 +159,7 @@ public class ListenService extends Service implements RecognitionListener {
     @Override
     public void onDestroy() {
         destroyed = true;
+        cancelPending();
         running = null;
         if (speech != null) { speech.stop(); speech.shutdown(); }
         if (model != null) model.close();

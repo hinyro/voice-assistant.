@@ -18,7 +18,7 @@ import org.json.JSONObject;
 
 /** Разговор с Gemini. Ключ пользователь вводит сам, он хранится только на телефоне. */
 final class Ai {
-    private static final String[] MODELS = {"gemini-3.8-flash", "gemini-3.5-flash-lite"};
+    private static final String[] MODELS = {"gemini-3.5-flash-lite", "gemini-3.8-flash"};
     private static final List<String[]> history = new ArrayList<>();
 
     static SharedPreferences prefs(Context c) {
