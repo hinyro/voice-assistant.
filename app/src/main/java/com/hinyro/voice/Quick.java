@@ -18,6 +18,8 @@ final class Quick {
     static String run(Context c, String s) {
         if (Text.isMessage(s)) return null;
         try {
+            if (s.matches("(выключи|останови|убери|поставь на паузу) (музыку|песню|трек)"))
+                return media(c, KeyEvent.KEYCODE_MEDIA_PAUSE, "Музыка на паузе");
             if (s.matches("((включи|выключи|отключи|зажги|потуши) )?фонар[а-я]*")) return torch(c, !(s.contains("выключ") || s.contains("отключ")));
             if (s.split(" ").length <= 5 && s.matches("(.* )?(громче|потише|тише|громкость|громкости|звук)( .*)?"))
                 return volume(c, s);

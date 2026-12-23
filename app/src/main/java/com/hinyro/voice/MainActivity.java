@@ -12,6 +12,8 @@ import android.graphics.Color;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
@@ -41,6 +43,8 @@ public class MainActivity extends Activity {
     private static final int SPEECH = 1, PERMS = 2, BACKGROUND = 3;
     private TextView status;
     private String pendingCommand;
+    private static String lastNumber;
+    private static long lastChat;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -118,7 +122,8 @@ public class MainActivity extends Activity {
     private void playlist() {
         String link = Ai.prefs(this).getString("playlist", "");
         if (link.isEmpty()) { say("Сначала добавьте ссылку кнопкой «Мой плейлист»"); return; }
-        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(link));
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         say("Включаю плейлист");
         try {
             startActivity(new Intent(view).setPackage("com.soundcloud.android"));
@@ -222,11 +227,12 @@ public class MainActivity extends Activity {
     }
 
     private void run(String spoken) {
-        String s = Text.norm(spoken);
+        String s = Text.clean(Text.norm(spoken));
         status.setText("Ты сказал: " + spoken);
         try {
             String answer = Quick.run(this, s);
             if (answer != null) say(answer);
+            else if (s.matches("(закрой|сверни|выйди)( .*)?")) minimize();
             else if (Text.isMessage(s)) chat(s);
             else if (Text.isPlaylist(s)) playlist();
             else if (Text.isTikTok(s)) tiktok(s);
@@ -245,6 +251,13 @@ public class MainActivity extends Activity {
     private void say(String msg) {
         status.setText(msg);
         Voice.say(this, msg);
+    }
+
+    /** Закрывать чужие приложения Android не даёт, можно только уйти на главный экран. */
+    private void minimize() {
+        startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        say("Свернул. Полностью закрыть приложение мне не разрешает Андроид");
     }
 
     private void timer(String spoken) {
@@ -358,6 +371,15 @@ public class MainActivity extends Activity {
             else choose("Кому написать?", unique, number -> telegram(number, message));
             return;
         }
+        String text = Text.message(Text.telegram(s));
+        if (s.matches("(напиши|отправь) .*") && !text.isEmpty()) {
+            // Без имени: пишем в последний открытый чат.
+            if (lastNumber != null && System.currentTimeMillis() - lastChat < 180000) {
+                telegram(lastNumber, text);
+                return;
+            }
+            if (s.contains("телеграм")) { share(text); return; }
+        }
         // "Напиши стих про зиму" - это просьба к ИИ, а не сообщение.
         if (s.startsWith("напиши ") && !s.contains("телеграм")) Ai.ask(this, s, this::say);
         else say("Не нашёл контакт. Скажите, например: напиши маме в телеграм привет");
@@ -371,13 +393,36 @@ public class MainActivity extends Activity {
     }
 
     private void telegram(String number, String message) {
+        lastNumber = number;
+        lastChat = System.currentTimeMillis();
+        if (!message.isEmpty()) copy(message);
         String link = "tg://resolve?phone=" + number
                 + (message.isEmpty() ? "" : "&text=" + Uri.encode(message));
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
-            say(message.isEmpty() ? "Открываю чат" : "Текст готов, нажмите отправить");
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            say(message.isEmpty() ? "Открываю чат"
+                    : "Нажмите отправить. Если поле пустое, вставьте текст");
         } catch (ActivityNotFoundException e) {
             say("Телеграм не установлен");
+        }
+    }
+
+    private void copy(String message) {
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("Джарвис", message));
+    }
+
+    /** Получателя не знаем: Telegram сам предложит выбрать чат. */
+    private void share(String message) {
+        copy(message);
+        try {
+            startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .setPackage("org.telegram.messenger").putExtra(Intent.EXTRA_TEXT, message)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            say("Выберите чат");
+        } catch (ActivityNotFoundException e) {
+            say("Текст скопирован, вставьте его в чат");
         }
     }
 
@@ -390,7 +435,8 @@ public class MainActivity extends Activity {
         } else if (query.isEmpty()) { openApp("тикток"); return; }
         else say("Ищу в тикток: " + query);
         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(query.isEmpty()
-                ? "https://www.tiktok.com/" : "https://www.tiktok.com/search?q=" + Uri.encode(query))));
+                ? "https://www.tiktok.com/" : "https://www.tiktok.com/search?q=" + Uri.encode(query)))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     /** Спрашиваем перед звонком: распознавание может ошибиться. */

@@ -66,9 +66,20 @@ final class Text {
     }
 
     static boolean isAction(String s) {
-        return isPlaylist(s) || s.matches("(позвони|набери|запусти|открой|включи|напиши|отправь) .*")
+        return isPlaylist(s) || s.matches("(закрой|сверни|выйди)( .*)?") || s.matches("(позвони|набери|запусти|открой|включи|напиши|отправь) .*")
                 || s.contains("будильник") || s.contains("таймер")
                 || s.contains("тикток") || s.contains("тик ток");
+    }
+
+    /** "открой телеграм и напиши маме" -> "напиши в телеграм маме". */
+    static String clean(String s) {
+        String tg = "(телеграмм?[еу]?|telegram|тг)";
+        s = s.replaceFirst("^(открой|запусти|включи|зайди в) " + tg + "( и)? (?=напиши|отправь)(напиши|отправь)",
+                "напиши в телеграм");
+        s = s.replaceFirst("^(открой|запусти|зайди в) " + tg + "( и)? (?=(открой )?(чат|переписку) )(открой )?",
+                "открой ");
+        s = s.replaceFirst("^(открой|запусти|включи) (?=(напиши|отправь) )", "");
+        return s.replaceFirst("^(в |во )" + tg + " (напиши|отправь)", "напиши в телеграм");
     }
 
     static boolean isMessage(String s) {

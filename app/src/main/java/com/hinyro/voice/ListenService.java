@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -25,6 +26,7 @@ import org.vosk.android.StorageService;
 public class ListenService extends Service implements RecognitionListener {
     private static final String CHANNEL = "listen";
     private static ListenService running;
+    private static final long WINDOW = 20000;
     /** Модель может услышать "Джарвис" по-разному. */
     private static final Pattern WAKE = Pattern.compile("(^| )(джарвис|джарвиз|джервис|джервиз|жарвис|чарвис|джарви|дарвис|джар вис)(?= |$)");
     private Model model;
@@ -36,7 +38,12 @@ public class ListenService extends Service implements RecognitionListener {
     private String heard = "";
 
     static void pause(boolean on) {
-        if (running != null && running.speech != null) running.speech.setPause(on);
+        if (running == null || running.speech == null) return;
+        running.speech.setPause(on);
+        // Пока Джарвис отвечал, время на следующую команду не тратилось.
+        long now = SystemClock.elapsedRealtime();
+        if (!on && running.awakeUntil > 0 && now - running.awakeUntil < 15000)
+            running.awakeUntil = now + WINDOW;
     }
 
     @Override
@@ -110,9 +117,11 @@ public class ListenService extends Service implements RecognitionListener {
         if (wake.find()) command = text.substring(wake.end()).trim();
         else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
         else return;
+        command = Text.clean(command);
         if (command.isEmpty()) return;
         // Сообщения и вопросы диктуют с паузами, им даём больше времени.
-        boolean quick = Text.isAction(command) && !command.matches("(напиши|отправь) .*");
+        boolean quick = Text.isAction(command) && !command.matches("(напиши|отправь) .*")
+                && !command.matches("(открой|запусти) телеграм.*");
         pending = () -> {
             cancelPending();
             if (speech != null) speech.reset();
@@ -131,16 +140,29 @@ public class ListenService extends Service implements RecognitionListener {
         if (text.isEmpty()) return;
         Matcher wake = WAKE.matcher(text);
         String command;
-        if (wake.find()) {
-            command = text.substring(wake.end()).trim();
-        } else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
+        boolean called = wake.find();
+        if (called) command = text.substring(wake.end()).trim();
+        else if (SystemClock.elapsedRealtime() < awakeUntil) command = text;
         else return;
+        command = Text.clean(command);
+        if (!called) {
+            if (command.matches("(спасибо|хватит|отбой|все)")) {
+                awakeUntil = 0;
+                Voice.say(this, "Хорошо");
+                return;
+            }
+            // Без имени не реагируем на обрывки и на слова из играющей музыки.
+            boolean music = ((AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive();
+            boolean known = Text.isAction(command)
+                    || command.matches("(.* )?(громче|тише|пауза|стоп|дальше|следующ.*|фонарик|врем.*)( .*)?");
+            if (!known && (music || command.split(" ").length < 2)) return;
+        }
         if (command.isEmpty()) {
-            awakeUntil = SystemClock.elapsedRealtime() + 8000;
+            awakeUntil = SystemClock.elapsedRealtime() + WINDOW;
             Voice.say(this, "Слушаю");
             return;
         }
-        awakeUntil = 0;
+        awakeUntil = SystemClock.elapsedRealtime() + WINDOW;
         String answer = Quick.run(this, command);
         if (answer != null) { Voice.say(this, answer); return; }
         if (!Text.isAction(command)) {
@@ -148,7 +170,8 @@ public class ListenService extends Service implements RecognitionListener {
             return;
         }
         startActivity(new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra("command", command));
     }
 
