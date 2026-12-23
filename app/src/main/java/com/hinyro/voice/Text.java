@@ -46,7 +46,7 @@ final class Text {
         String[][] map = {{"телеграм","telegram"},{"ютуб","youtube"},{"ватсап","whatsapp"},
                 {"вацап","whatsapp"},{"вайбер","viber"},{"инстаграм","instagram"},{"тик ток","tiktok"},
                 {"тикток","tiktok"},{"хром","chrome"},{"гугл","google"},{"спотифай","spotify"},
-                {"вайбере","viber"},{"телеграмм","telegram"}};
+                {"вайбере","viber"},{"телеграмм","telegram"},{"дискорд","discord"}};
         for (String[] m : map) if (m[0].equals(q)) return m[1];
         return null;
     }
