@@ -69,7 +69,7 @@ final class Voice {
         // Пока говорим, не слушаем, чтобы не услышать самих себя.
         main.removeCallbacks(resume);
         ListenService.pause(true);
-        main.postDelayed(resume, 8000);
+        main.postDelayed(resume, 4000 + text.length() * 120L);
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "answer");
     }
 
@@ -77,7 +77,7 @@ final class Voice {
         List<String> names = new ArrayList<>();
         try {
             for (android.speech.tts.Voice v : tts.getVoices())
-                if ("ru".equals(v.getLocale().getLanguage()) && !v.isNetworkConnectionRequired())
+                if ("ru".equals(v.getLocale().getLanguage()))
                     names.add(v.getName());
         } catch (Exception ignored) {}
         Collections.sort(names);
@@ -90,14 +90,17 @@ final class Voice {
 
     private static void chooseVoice() {
         List<String> names = russianVoices();
-        String wanted = prefs().getString("name", null);
+        String wanted = prefs().getString("name2", null);
         if (wanted == null)
             // Мужские голоса Google; если их нет, просто понижаем тон.
-            for (String n : names) if (n.contains("-rud-") || n.contains("-ruf-")) { wanted = n; break; }
+            for (String kind : new String[]{"-rud-network", "-ruf-network", "-rud-", "-ruf-"}) {
+                for (String n : names) if (wanted == null && n.contains(kind)) wanted = n;
+            }
         boolean found = false;
         for (android.speech.tts.Voice v : voicesSafe())
             if (v.getName().equals(wanted)) { tts.setVoice(v); found = true; }
-        tts.setPitch(found ? 0.95f : 0.75f);
+        tts.setPitch(found ? 1f : 0.85f);
+        tts.setSpeechRate(1.08f);
     }
 
     private static Iterable<android.speech.tts.Voice> voicesSafe() {
@@ -110,7 +113,7 @@ final class Voice {
         if (names.isEmpty()) { say(c, "Других голосов нет"); return; }
         String now = tts.getVoice() == null ? "" : tts.getVoice().getName();
         int i = (names.indexOf(now) + 1) % names.size();
-        prefs().edit().putString("name", names.get(i)).apply();
+        prefs().edit().putString("name2", names.get(i)).apply();
         chooseVoice();
         say(c, "Голос номер " + (i + 1) + ". Я Джарвис");
     }
@@ -126,6 +129,8 @@ final class Voice {
             island.setTextSize(15);
             island.setTypeface(font(app, 600));
             island.setGravity(Gravity.CENTER);
+            island.setMaxLines(6);
+            island.setEllipsize(android.text.TextUtils.TruncateAt.END);
             island.setPadding((int) (22 * dp), (int) (13 * dp), (int) (22 * dp), (int) (13 * dp));
             island.setMaxWidth((int) (320 * dp));
             GradientDrawable bg = new GradientDrawable();
@@ -147,7 +152,7 @@ final class Voice {
         }
         island.animate().alpha(1).setDuration(100);
         island.setText("●  " + text);
-        main.postDelayed(hide, 3500);
+        main.postDelayed(hide, 3000 + text.length() * 60L);
     }
 
     private static void hideIsland() {

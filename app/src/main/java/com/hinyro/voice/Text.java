@@ -58,6 +58,20 @@ final class Text {
         return out.toString();
     }
 
+    static boolean isAction(String s) {
+        return s.matches("(позвони|набери|запусти|открой|включи|напиши|отправь) .*")
+                || s.contains("будильник") || s.contains("таймер")
+                || s.contains("тикток") || s.contains("тик ток");
+    }
+
+    /** Слова команды для Telegram без служебных: "напиши маме в телеграм привет" -> "маме привет". */
+    static String telegram(String s) {
+        return s.replaceAll("(^| )(напиши|отправь|открой)(?= |$)", "")
+                .replaceAll("(^| )(сообщение|чат|переписку)( с| со)?(?= |$)", "")
+                .replaceAll("(^| )(в |во )?(телеграмм?[еу]?|telegram|тг)(?= |$)", "")
+                .trim().replaceAll("\\s+", " ");
+    }
+
     static String translit(String s) {
         String ru = "абвгдежзийклмнопрстуфхцчшщъыьэюя";
         String[] en = {"a","b","v","g","d","e","zh","z","i","y","k","l","m","n","o","p","r","s",

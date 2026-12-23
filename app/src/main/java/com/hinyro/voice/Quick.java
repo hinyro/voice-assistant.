@@ -18,7 +18,7 @@ final class Quick {
     static String run(Context c, String s) {
         try {
             if (s.contains("фонар")) return torch(c, !(s.contains("выключ") || s.contains("отключ")));
-            if (s.contains("громч") || s.contains("тише") || s.contains("громкост") || s.contains("звук"))
+            if (s.split(" ").length <= 5 && s.matches("(.* )?(громче|потише|тише|громкость|громкости|звук)( .*)?"))
                 return volume(c, s);
             Locale ru = new Locale("ru");
             if (s.contains("сколько врем") || s.contains("который час"))
@@ -33,8 +33,6 @@ final class Quick {
             if (s.equals("пауза") || s.equals("стоп")) return media(c, KeyEvent.KEYCODE_MEDIA_PAUSE, "Пауза");
             if (s.startsWith("продолж")) return media(c, KeyEvent.KEYCODE_MEDIA_PLAY, "Продолжаю");
             if (s.contains("монет")) return Math.random() < 0.5 ? "Орёл" : "Решка";
-            if (s.startsWith("привет")) return "Здравствуйте. Чем помочь?";
-            if (s.startsWith("как дела")) return "Отлично, жду ваших команд";
             return null;
         } catch (Exception e) {
             return "Не получилось";

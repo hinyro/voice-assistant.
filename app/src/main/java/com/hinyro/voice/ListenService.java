@@ -102,6 +102,10 @@ public class ListenService extends Service implements RecognitionListener {
         awakeUntil = 0;
         String answer = Quick.run(this, command);
         if (answer != null) { Voice.say(this, answer); return; }
+        if (!Text.isAction(command)) {
+            Ai.ask(this, command, reply -> Voice.say(this, reply));
+            return;
+        }
         startActivity(new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra("command", command));

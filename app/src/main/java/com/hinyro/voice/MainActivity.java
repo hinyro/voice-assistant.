@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.widget.ScrollView;
 import android.widget.FrameLayout;
+import android.widget.EditText;
 import android.view.View;
 import android.view.MotionEvent;
 import android.graphics.drawable.GradientDrawable;
@@ -25,6 +26,8 @@ import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.function.Consumer;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +37,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
     private static final int SPEECH = 1, PERMS = 2, BACKGROUND = 3;
     private TextView status;
-    private String pendingCall;
+    private String pendingCommand;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -66,6 +69,7 @@ public class MainActivity extends Activity {
             say("Фоновый режим выключен");
         });
         button(root, "Сменить голос", false, v -> Voice.nextVoice(this));
+        button(root, "Ключ ИИ", false, v -> askKey());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -76,6 +80,20 @@ public class MainActivity extends Activity {
         frame.addView(scroll);
         setContentView(frame);
         if (state == null) handle(getIntent());
+    }
+
+    private void askKey() {
+        EditText input = new EditText(this);
+        input.setHint("Вставьте ключ");
+        input.setText(Ai.prefs(this).getString("key", ""));
+        new AlertDialog.Builder(this).setTitle("Ключ Gemini").setView(input)
+                .setPositiveButton("Сохранить", (d, i) -> {
+                    Ai.prefs(this).edit().putString("key", input.getText().toString().trim()).apply();
+                    say("Ключ сохранён. Спросите меня о чём-нибудь");
+                })
+                .setNeutralButton("Получить ключ", (d, i) -> startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://aistudio.google.com/apikey"))))
+                .setNegativeButton("Отмена", null).show();
     }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -176,13 +194,15 @@ public class MainActivity extends Activity {
         try {
             String answer = Quick.run(this, s);
             if (answer != null) say(answer);
+            else if (s.contains("тикток") || s.contains("тик ток")) tiktok(s);
+            else if (s.matches("(напиши|отправь) .*") || s.matches("открой (чат|переписку) .*")) chat(s);
             else if (s.contains("таймер")) timer(s);
             else if (s.contains("будильник")) alarm(s);
             else if (s.startsWith("позвони ") || s.startsWith("набери "))
                 call(s.substring(s.indexOf(' ') + 1));
             else if (s.startsWith("запусти ") || s.startsWith("открой ") || s.startsWith("включи "))
                 openApp(s.substring(s.indexOf(' ') + 1));
-            else say("Не понял команду: " + spoken);
+            else Ai.ask(this, spoken, this::say);
         } catch (Exception e) {
             say("Не получилось: " + e.getMessage());
         }
@@ -234,17 +254,17 @@ public class MainActivity extends Activity {
         startActivity(pm.getLaunchIntentForPackage(best.activityInfo.packageName));
     }
 
-    private void call(String who) {
-        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED
-                || checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            pendingCall = who;
-            requestPermissions(new String[]{Manifest.permission.CALL_PHONE,
-                    Manifest.permission.READ_CONTACTS}, PERMS);
-            return;
-        }
-        String digits = Text.numbers(who).replaceAll("[ :]", "");
-        if (digits.matches("\\d{3,}")) { confirm(who, digits); return; }
+    private boolean allowed(String command) {
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+            return true;
+        pendingCommand = command;
+        requestPermissions(new String[]{Manifest.permission.CALL_PHONE,
+                Manifest.permission.READ_CONTACTS}, PERMS);
+        return false;
+    }
 
+    private Map<String, String> contacts(String who) {
         Map<String, String> exact = new LinkedHashMap<>(), partial = new LinkedHashMap<>();
         try (Cursor c = getContentResolver().query(Phone.CONTENT_URI,
                 new String[]{Phone.DISPLAY_NAME, Phone.NUMBER}, null, null, null)) {
@@ -257,13 +277,77 @@ public class MainActivity extends Activity {
                 else if (score == 1) partial.put(key, number);
             }
         }
-        Map<String, String> found = exact.isEmpty() ? partial : exact;
-        if (found.isEmpty()) { say("Нет такого контакта: " + who); return; }
+        return exact.isEmpty() ? partial : exact;
+    }
+
+    private void choose(String title, Map<String, String> found, Consumer<String> action) {
         List<String> keys = new ArrayList<>(found.keySet());
-        if (keys.size() == 1) confirm(keys.get(0), found.get(keys.get(0)));
-        else new AlertDialog.Builder(this).setTitle("Кому звонить?")
-                .setItems(keys.toArray(new String[0]), (d, i) -> dial(found.get(keys.get(i))))
+        new AlertDialog.Builder(this).setTitle(title)
+                .setItems(keys.toArray(new String[0]), (d, i) -> action.accept(found.get(keys.get(i))))
                 .show();
+    }
+
+    private void call(String who) {
+        if (!allowed("позвони " + who)) return;
+        String digits = Text.numbers(who).replaceAll("[ :]", "");
+        if (digits.matches("\\d{3,}")) { confirm(who, digits); return; }
+        Map<String, String> found = contacts(who);
+        if (found.isEmpty()) say("Нет такого контакта: " + who);
+        else if (found.size() == 1) {
+            String key = found.keySet().iterator().next();
+            confirm(key, found.get(key));
+        } else choose("Кому звонить?", found, this::dial);
+    }
+
+    /** Открывает чат в Telegram и подставляет текст. Отправить нужно самому. */
+    private void chat(String s) {
+        if (!allowed(s)) return;
+        String[] words = Text.telegram(s).split(" ");
+        for (int n = Math.min(3, words.length); n > 0; n--) {
+            String who = String.join(" ", Arrays.copyOfRange(words, 0, n));
+            Map<String, String> found = contacts(who);
+            if (found.isEmpty()) continue;
+            String message = String.join(" ", Arrays.copyOfRange(words, n, words.length))
+                    .replaceFirst("^что ", "");
+            Map<String, String> unique = new LinkedHashMap<>();
+            for (Map.Entry<String, String> e : found.entrySet())
+                unique.put(e.getKey(), international(e.getValue()));
+            if (new java.util.HashSet<>(unique.values()).size() == 1)
+                telegram(unique.values().iterator().next(), message);
+            else choose("Кому написать?", unique, number -> telegram(number, message));
+            return;
+        }
+        say("Не нашёл контакт. Скажите, например: напиши маме в телеграм привет");
+    }
+
+    private static String international(String number) {
+        String d = number.replaceAll("\\D", "");
+        if (d.length() == 10 && d.startsWith("0")) return "38" + d;
+        if (d.length() == 11 && d.startsWith("8")) return "7" + d.substring(1);
+        return d;
+    }
+
+    private void telegram(String number, String message) {
+        String link = "tg://resolve?phone=" + number
+                + (message.isEmpty() ? "" : "&text=" + Uri.encode(message));
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+            say(message.isEmpty() ? "Открываю чат" : "Текст готов, нажмите отправить");
+        } catch (ActivityNotFoundException e) {
+            say("Телеграм не установлен");
+        }
+    }
+
+    private void tiktok(String s) {
+        String query = s.replaceAll("(^| )(открой|запусти|включи|найди|напиши|отправь)(?= |$)", "")
+                .replaceAll("(^| )(в |во )?(тикток[еу]?|тик ток[еу]?)(?= |$)", "").trim();
+        if (s.startsWith("напиши") || s.startsWith("отправь")) {
+            say("Писать в тикток другие приложения не могут. Открываю тикток");
+            query = "";
+        } else if (query.isEmpty()) { openApp("тикток"); return; }
+        else say("Ищу в тикток: " + query);
+        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(query.isEmpty()
+                ? "https://www.tiktok.com/" : "https://www.tiktok.com/search?q=" + Uri.encode(query))));
     }
 
     /** Спрашиваем перед звонком: распознавание может ошибиться. */
@@ -288,8 +372,8 @@ public class MainActivity extends Activity {
             else say("Без микрофона фоновый режим не работает.");
             return;
         }
-        if (code == PERMS && ok && pendingCall != null) call(pendingCall);
+        if (code == PERMS && ok && pendingCommand != null) run(pendingCommand);
         else say("Без разрешений звонить не смогу. Включи их в настройках приложения.");
-        pendingCall = null;
+        pendingCommand = null;
     }
 }
