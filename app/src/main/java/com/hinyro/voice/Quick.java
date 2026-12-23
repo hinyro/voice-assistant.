@@ -16,8 +16,9 @@ import java.util.regex.Pattern;
 final class Quick {
     /** Возвращает ответ или null, если команда не из этого списка. */
     static String run(Context c, String s) {
+        if (Text.isMessage(s)) return null;
         try {
-            if (s.contains("фонар")) return torch(c, !(s.contains("выключ") || s.contains("отключ")));
+            if (s.matches("((включи|выключи|отключи|зажги|потуши) )?фонар[а-я]*")) return torch(c, !(s.contains("выключ") || s.contains("отключ")));
             if (s.split(" ").length <= 5 && s.matches("(.* )?(громче|потише|тише|громкость|громкости|звук)( .*)?"))
                 return volume(c, s);
             Locale ru = new Locale("ru");
@@ -25,14 +26,14 @@ final class Quick {
                 return "Сейчас " + new SimpleDateFormat("H:mm", ru).format(new Date());
             if (s.contains("какое число") || s.contains("какой день") || s.contains("какая дата"))
                 return "Сегодня " + new SimpleDateFormat("EEEE, d MMMM", ru).format(new Date());
-            if (s.contains("заряд") || s.contains("батаре"))
+            if (s.matches("((сколько|какой) )?(сейчас )?(у меня )?(заряд|заряда|батарея|батареи|зарядки)( батареи| телефона| на телефоне)?"))
                 return "Заряд " + ((BatteryManager) c.getSystemService(Context.BATTERY_SERVICE))
                         .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + " процентов";
             if (s.startsWith("следующ")) return media(c, KeyEvent.KEYCODE_MEDIA_NEXT, "Следующий трек");
             if (s.startsWith("предыдущ")) return media(c, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Предыдущий трек");
             if (s.equals("пауза") || s.equals("стоп")) return media(c, KeyEvent.KEYCODE_MEDIA_PAUSE, "Пауза");
             if (s.startsWith("продолж")) return media(c, KeyEvent.KEYCODE_MEDIA_PLAY, "Продолжаю");
-            if (s.contains("монет")) return Math.random() < 0.5 ? "Орёл" : "Решка";
+            if (s.matches("(подбрось|брось|кинь) монет[а-я]*|орел или решка")) return Math.random() < 0.5 ? "Орёл" : "Решка";
             return null;
         } catch (Exception e) {
             return "Не получилось";

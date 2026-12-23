@@ -11,6 +11,8 @@ final class Text {
 
     /** "маме" и "Мама" дают одну основу "мам". */
     static String stem(String w) {
+        if (w.equals("павел")) return "павл";
+        if (w.equals("лев")) return "льв";
         while (w.length() > 2 && "аеиоуыэюяйь".indexOf(w.charAt(w.length() - 1)) >= 0)
             w = w.substring(0, w.length() - 1);
         return w;
@@ -23,7 +25,12 @@ final class Text {
         if (q.equals(n)) return 2;
         for (String a : q.split(" ")) {
             boolean found = false;
-            for (String b : n.split(" ")) if (stem(a).equals(stem(b))) found = true;
+            for (String b : n.split(" ")) {
+                if (stem(a).equals(stem(b))) found = true;
+                // "Иваном", "Артемом"
+                if (a.length() > 4 && (a.endsWith("ом") || a.endsWith("ем"))
+                        && stem(a.substring(0, a.length() - 2)).equals(stem(b))) found = true;
+            }
             if (!found) return 0;
         }
         return 1;
@@ -64,12 +71,79 @@ final class Text {
                 || s.contains("тикток") || s.contains("тик ток");
     }
 
-    /** Слова команды для Telegram без служебных: "напиши маме в телеграм привет" -> "маме привет". */
+    static boolean isMessage(String s) {
+        return !isTikTok(s) && (s.matches("(напиши|отправь) .*")
+                || s.matches("открой (чат|переписку) .*"));
+    }
+
+    private static final String TIKTOK = "(тикток[еу]?|тик ток[еу]?)";
+    private static final String TG = "(в |во )?(телеграмм?[еу]?|telegram|тг)";
+
+    static boolean isTikTok(String s) {
+        return s.matches("((открой|запусти|включи|найди) (.* )?|(напиши|отправь) (в )?|(в )?)"
+                + TIKTOK + "( .*)?");
+    }
+
+    /** Убирает служебные слова только в начале и в конце, середину сообщения не трогает. */
     static String telegram(String s) {
-        return s.replaceAll("(^| )(напиши|отправь|открой)(?= |$)", "")
-                .replaceAll("(^| )(сообщение|чат|переписку)( с| со)?(?= |$)", "")
-                .replaceAll("(^| )(в |во )?(телеграмм?[еу]?|telegram|тг)(?= |$)", "")
-                .trim().replaceAll("\\s+", " ");
+        return s.replaceFirst("^(напиши|отправь|открой)( |$)", "")
+                .replaceFirst("^" + TG + "( |$)", "")
+                .replaceFirst("^(сообщение|чат|переписку)( |$)", "")
+                .replaceFirst("^(с|со) ", "")
+                .replaceFirst("^" + TG + "( |$)", "")
+                .replaceFirst("(^| )" + TG + "$", "")
+                .trim();
+    }
+
+    static String message(String rest) {
+        return rest.replaceFirst("^" + TG + "( |$)", "").replaceFirst("^что ", "").trim();
+    }
+
+    /** "полчаса", "час тридцать", "две минуты" -> секунды. */
+    static int seconds(String spoken) {
+        String s = numbers(spoken.replaceAll("пол ?часа", "1800 секунд")
+                .replaceAll("полтора часа", "5400 секунд")
+                .replaceAll("полторы минуты", "90 секунд")
+                .replaceAll("пол ?минуты", "30 секунд"));
+        int total = 0, number = -1, unit = 0;
+        for (String w : s.split(" ")) {
+            if (w.matches("\\d{1,5}")) number = Integer.parseInt(w);
+            else if (w.matches("час|часа|часов")) unit = 3600;
+            else if (w.matches("минут|минуты|минуту|минута")) unit = 60;
+            else if (w.matches("секунд|секунды|секунду|секунда")) unit = 1;
+            else continue;
+            if (!w.matches("\\d+")) {
+                total += (number < 0 ? 1 : number) * unit;
+                number = -1;
+            }
+        }
+        // Число без единицы: после часов это минуты, после минут секунды, само по себе минуты.
+        if (number >= 0) total += number * (unit == 60 ? 1 : 60);
+        return total == 0 ? 60 : total;
+    }
+
+    /** {часы, минуты} или null. Понимает "полвосьмого" и "семь тридцать вечера". */
+    static int[] time(String spoken) {
+        String[] ordinal = {"первого","второго","третьего","четвертого","пятого","шестого",
+                "седьмого","восьмого","девятого","десятого","одиннадцатого","двенадцатого"};
+        String s = numbers(spoken).replaceAll(" (часов|часа|час)(?= |$)", "");
+        int h = -1, min = 0;
+        for (int i = 0; i < ordinal.length; i++)
+            if (s.matches("(.* )?(пол ?|половину |половина )" + ordinal[i] + "( .*)?")) {
+                h = i == 0 ? 12 : i;
+                min = 30;
+            }
+        if (h < 0) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(\\d{1,2})(?:[: ](\\d{2}))?").matcher(s);
+            if (m.find()) {
+                h = Integer.parseInt(m.group(1));
+                if (m.group(2) != null) min = Integer.parseInt(m.group(2));
+            } else if (s.matches("(.* )?на час( .*)?")) h = 1;
+            else return null;
+        }
+        if ((s.contains("вечера") || s.contains(" дня")) && h < 12) h += 12;
+        return h > 23 || min > 59 ? null : new int[]{h, min};
     }
 
     /** Сравнивает по звучанию: "саундклауд" и "SoundCloud", "спотифай" и "Spotify". */

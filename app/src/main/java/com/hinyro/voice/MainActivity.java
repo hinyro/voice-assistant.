@@ -227,9 +227,9 @@ public class MainActivity extends Activity {
         try {
             String answer = Quick.run(this, s);
             if (answer != null) say(answer);
+            else if (Text.isMessage(s)) chat(s);
             else if (Text.isPlaylist(s)) playlist();
-            else if (s.contains("тикток") || s.contains("тик ток")) tiktok(s);
-            else if (s.matches("(напиши|отправь) .*") || s.matches("открой (чат|переписку) .*")) chat(s);
+            else if (Text.isTikTok(s)) tiktok(s);
             else if (s.contains("таймер")) timer(s);
             else if (s.contains("будильник")) alarm(s);
             else if (s.startsWith("позвони ") || s.startsWith("набери "))
@@ -248,27 +248,27 @@ public class MainActivity extends Activity {
     }
 
     private void timer(String spoken) {
-        Matcher m = Pattern.compile("\\d+").matcher(Text.numbers(spoken));
-        int n = m.find() ? Integer.parseInt(m.group()) : 1;
-        int seconds = spoken.contains("секунд") ? n : spoken.contains("час") ? n * 3600 : n * 60;
+        if (spoken.matches("(выключи|отмени|убери|останови) .*")) {
+            say("Отменить таймер я не могу, сделайте это в часах");
+            return;
+        }
         startActivity(new Intent(AlarmClock.ACTION_SET_TIMER)
-                .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                .putExtra(AlarmClock.EXTRA_LENGTH, Text.seconds(spoken))
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, true));
         say("Таймер запущен");
     }
 
     private void alarm(String spoken) {
-        String s = Text.numbers(spoken).replaceAll(" (часов|часа|час)(?= |$)", "");
-        Matcher m = Pattern.compile("(\\d{1,2})(?:[: ](\\d{2}))?").matcher(s);
-        if (!m.find()) { say("Скажи время, например: будильник на 7:30"); return; }
-        int h = Integer.parseInt(m.group(1));
-        int min = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
-        if ((s.contains("вечера") || s.contains("дня")) && h < 12) h += 12;
-        if (h > 23 || min > 59) { say("Не понял время"); return; }
+        if (spoken.matches("(выключи|отмени|убери|удали) .*")) {
+            say("Отменить будильник я не могу, сделайте это в часах");
+            return;
+        }
+        int[] time = Text.time(spoken);
+        if (time == null) { say("Скажите время, например: будильник на полвосьмого"); return; }
         startActivity(new Intent(AlarmClock.ACTION_SET_ALARM)
-                .putExtra(AlarmClock.EXTRA_HOUR, h)
-                .putExtra(AlarmClock.EXTRA_MINUTES, min));
-        say(String.format("Будильник на %d:%02d", h, min));
+                .putExtra(AlarmClock.EXTRA_HOUR, time[0])
+                .putExtra(AlarmClock.EXTRA_MINUTES, time[1]));
+        say(String.format("Будильник на %d:%02d", time[0], time[1]));
     }
 
     private void openApp(String name) {
@@ -313,7 +313,8 @@ public class MainActivity extends Activity {
                 String name = c.getString(0), number = c.getString(1);
                 if (name == null || number == null) continue;
                 int score = Text.score(who, name);
-                String key = name + "\n" + number.replaceAll("[ ()-]", "");
+                // Один номер в разных форматах считаем одним.
+                String key = name + "\n" + international(number);
                 if (score == 2) exact.put(key, number);
                 else if (score == 1) partial.put(key, number);
             }
@@ -348,8 +349,7 @@ public class MainActivity extends Activity {
             String who = String.join(" ", Arrays.copyOfRange(words, 0, n));
             Map<String, String> found = contacts(who);
             if (found.isEmpty()) continue;
-            String message = String.join(" ", Arrays.copyOfRange(words, n, words.length))
-                    .replaceFirst("^что ", "");
+            String message = Text.message(String.join(" ", Arrays.copyOfRange(words, n, words.length)));
             Map<String, String> unique = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : found.entrySet())
                 unique.put(e.getKey(), international(e.getValue()));
@@ -358,7 +358,9 @@ public class MainActivity extends Activity {
             else choose("Кому написать?", unique, number -> telegram(number, message));
             return;
         }
-        say("Не нашёл контакт. Скажите, например: напиши маме в телеграм привет");
+        // "Напиши стих про зиму" - это просьба к ИИ, а не сообщение.
+        if (s.startsWith("напиши ") && !s.contains("телеграм")) Ai.ask(this, s, this::say);
+        else say("Не нашёл контакт. Скажите, например: напиши маме в телеграм привет");
     }
 
     private static String international(String number) {
