@@ -127,7 +127,7 @@ public class ListenService extends Service implements RecognitionListener {
             if (speech != null) speech.reset();
             process(text);
         };
-        handler.postDelayed(pending, quick ? 600 : 1200);
+        handler.postDelayed(pending, quick ? 1300 : 1800);
     }
 
     @Override
@@ -159,7 +159,7 @@ public class ListenService extends Service implements RecognitionListener {
             // Без имени не реагируем на обрывки и на слова из играющей музыки.
             boolean music = ((AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive();
             boolean known = Text.isAction(command)
-                    || command.matches("(.* )?(громче|тише|пауза|стоп|дальше|следующ.*|фонарик|врем.*)( .*)?");
+                    || command.matches("(.* )?(громче|тише|пауза|стоп|дальше|следующ.*|фонарик|врем.*|листай.*|пролистай.*|останови.*|нажми.*|назад)( .*)?");
             if (!known && (music || command.split(" ").length < 2)) return;
         }
         if (command.isEmpty()) {
@@ -170,11 +170,16 @@ public class ListenService extends Service implements RecognitionListener {
         awakeUntil = SystemClock.elapsedRealtime() + WINDOW;
         String direct = Quick.run(this, command);
         if (direct != null) { Voice.say(this, direct); return; }
-        if (Text.isAction(command)) { execute(command); return; }
+        if (Agent.simple(this, command)) { execute(command); return; }
         String question = command;
         Ai.ask(this, question, reply -> {
             if (destroyed) return;
-            if (reply.startsWith("КОМАНДА:"))
+            if (Agent.isSteps(reply)) {
+                if (PlayService.enabled()) {
+                    Voice.say(this, "Выполняю");
+                    PlayService.run(reply.substring(5).trim().split("\n"));
+                } else Voice.say(this, "Включите Джарвиса в специальных возможностях");
+            } else if (reply.startsWith("КОМАНДА:"))
                 execute(Text.clean(Text.norm(reply.substring(8))));
             else Voice.say(this, reply);
         });

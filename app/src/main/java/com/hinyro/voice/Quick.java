@@ -22,6 +22,15 @@ final class Quick {
     static String run(Context c, String s) {
         if (Text.isMessage(s)) return null;
         try {
+            if (s.matches("(стоп|пауза|останови|остановить|выключи)( (музыку|трек|песню|видео))?")
+                    && !s.equals("выключи"))
+                return media(c, KeyEvent.KEYCODE_MEDIA_PAUSE, "Пауза");
+            if (s.matches("(дальше|переключи|пропусти)( (трек|песню))?"))
+                return media(c, KeyEvent.KEYCODE_MEDIA_NEXT, "Следующий трек");
+            if (s.matches("(листай|пролистай|промотай|прокрути|крути|мотай|свайпни)( (вниз|вверх|влево|вправо|дальше|назад|еще))*")
+                    || s.matches("следующее( видео)?"))
+                return PlayService.scroll(s) ? "Листаю"
+                        : "Включите Джарвиса в специальных возможностях";
             int call = Text.callCommand(s);
             if (call != 0) return phone(c, call > 0);
             if (s.matches("(выключи|останови|убери|поставь на паузу) (музыку|песню|трек)"))

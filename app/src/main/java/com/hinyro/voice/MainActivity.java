@@ -251,6 +251,17 @@ public class MainActivity extends Activity {
     }
 
     private void reply(String answer) {
+        if (Agent.isSteps(answer)) {
+            if (!PlayService.enabled()) {
+                say("Для этого включите Джарвиса в специальных возможностях");
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                return;
+            }
+            moveTaskToBack(true);
+            say("Выполняю");
+            PlayService.run(answer.substring(5).trim().split("\n"));
+            return;
+        }
         if (answer.startsWith("КОМАНДА:")) run(answer.substring(8).trim(), false);
         else say(answer);
     }
@@ -260,6 +271,10 @@ public class MainActivity extends Activity {
         status.setText("Ты сказал: " + spoken);
         try {
             String answer = Quick.run(this, s);
+            if (answer == null && askAi && Agent.hasKey(this) && !Agent.simple(this, s)) {
+                Ai.ask(this, spoken, this::reply);
+                return;
+            }
             if (answer != null) say(answer);
             else if (s.matches("(закрой|сверни|выйди)( .*)?")) minimize();
             else if (Text.isMessage(s)) chat(s);
@@ -315,27 +330,10 @@ public class MainActivity extends Activity {
     }
 
     private void openApp(String name) {
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        PackageManager pm = getPackageManager();
-        String alias = Text.alias(name);
-        ResolveInfo best = null;
-        int bestScore = 0;
-        for (ResolveInfo app : pm.queryIntentActivities(main, 0)) {
-            String label = Text.norm(app.loadLabel(pm).toString());
-            int score = Math.max(Text.score(name, label), Text.score(Text.translit(name), label));
-            if (alias != null) score = Math.max(score, Text.score(alias, label));
-            if (score > bestScore) { best = app; bestScore = score; }
-        }
-        if (best == null) {
-            double closest = 0.7;
-            for (ResolveInfo app : pm.queryIntentActivities(main, 0)) {
-                double likeness = Text.similar(name, app.loadLabel(pm).toString());
-                if (likeness > closest) { best = app; closest = likeness; }
-            }
-        }
+        ResolveInfo best = Apps.find(this, name);
         if (best == null) { say("Не нашёл приложение: " + name); return; }
-        say("Открываю " + best.loadLabel(pm));
-        startActivity(pm.getLaunchIntentForPackage(best.activityInfo.packageName));
+        say("Открываю " + best.loadLabel(getPackageManager()));
+        Apps.open(this, name);
     }
 
     private boolean allowed(String command) {
