@@ -27,54 +27,73 @@ final class Ai {
 
     /** Ответ приходит в главный поток. */
     static void ask(Context c, String question, Consumer<String> answer) {
-        String key = prefs(c).getString("key", "");
-        if (key.isEmpty()) {
+        if (prefs(c).getString("key", "").isEmpty()) {
             answer.accept("Чтобы я отвечал на вопросы, откройте приложение и добавьте ключ ИИ");
             return;
         }
         Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            String reply = "Не получилось связаться с ИИ. Проверьте интернет";
-            for (String model : MODELS) {
-                try {
-                    HttpURLConnection h = (HttpURLConnection) new URL(
-                            "https://generativelanguage.googleapis.com/v1beta/models/" + model
-                                    + ":generateContent").openConnection();
-                    h.setConnectTimeout(10000);
-                    h.setReadTimeout(20000);
-                    h.setDoOutput(true);
-                    h.setRequestProperty("Content-Type", "application/json");
-                    h.setRequestProperty("x-goog-api-key", key);
-                    try (OutputStream out = h.getOutputStream()) {
-                        out.write(body(question).getBytes(StandardCharsets.UTF_8));
-                    }
-                    int code = h.getResponseCode();
-                    if (code != 200) {
-                        if (code == 429) reply = "Бесплатный лимит пока исчерпан, попробуйте позже";
-                        else if (code == 400 || code == 403) reply = "Проверьте ключ ИИ. Ошибка " + code;
-                        else reply = "ИИ не ответил. Ошибка " + code;
-                        continue;
-                    }
-                    try (InputStream in = h.getInputStream();
-                         Scanner s = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
-                        JSONArray parts = new JSONObject(s.next()).getJSONArray("candidates")
-                                .getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-                        StringBuilder text = new StringBuilder();
-                        for (int i = 0; i < parts.length(); i++)
-                            if (!parts.getJSONObject(i).optBoolean("thought"))
-                                text.append(parts.getJSONObject(i).optString("text"));
-                        reply = text.toString().replaceAll("[*#`<>]", "").trim();
-                    }
-                    synchronized (history) {
-                        history.add(new String[]{question, reply});
-                        while (history.size() > 6) history.remove(0);
-                    }
-                    break;
-                } catch (Exception ignored) {}
+            String result;
+            try {
+                result = send(c, body(question), MODELS).replaceAll("[*#`<>]", "");
+                if (result.startsWith("ЭКРАН")) result = "ЭКРАН:" + question;
+                else synchronized (history) {
+                    history.add(new String[]{question, result});
+                    while (history.size() > 6) history.remove(0);
+                }
+            } catch (Exception e) {
+                result = e.getMessage();
             }
-            String result = reply;
-            main.post(() -> answer.accept(result));
+            String reply = result;
+            main.post(() -> answer.accept(reply));
         }).start();
+    }
+
+    /** Один шаг управления: сначала более умная модель. Вызывать не из главного потока. */
+    static String request(Context c, String rules, String question) throws Exception {
+        String body = new JSONObject()
+                .put("system_instruction", new JSONObject().put("parts",
+                        new JSONArray().put(new JSONObject().put("text", rules))))
+                .put("contents", new JSONArray().put(message("user", question))).toString();
+        return send(c, body, new String[]{"gemini-3.8-flash", "gemini-3.5-flash-lite"});
+    }
+
+    private static String send(Context c, String body, String[] models) throws Exception {
+        String key = prefs(c).getString("key", "");
+        String problem = "Не получилось связаться с ИИ. Проверьте интернет";
+        for (String model : models) {
+            try {
+                HttpURLConnection h = (HttpURLConnection) new URL(
+                        "https://generativelanguage.googleapis.com/v1beta/models/" + model
+                                + ":generateContent").openConnection();
+                h.setConnectTimeout(10000);
+                h.setReadTimeout(30000);
+                h.setDoOutput(true);
+                h.setRequestProperty("Content-Type", "application/json");
+                h.setRequestProperty("x-goog-api-key", key);
+                try (OutputStream out = h.getOutputStream()) {
+                    out.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+                int code = h.getResponseCode();
+                if (code != 200) {
+                    if (code == 429) problem = "Бесплатный лимит пока исчерпан, попробуйте позже";
+                    else if (code == 400 || code == 403) problem = "Проверьте ключ ИИ. Ошибка " + code;
+                    else problem = "ИИ не ответил. Ошибка " + code;
+                    continue;
+                }
+                try (InputStream in = h.getInputStream();
+                     Scanner s = new Scanner(in, "UTF-8").useDelimiter("\\A")) {
+                    JSONArray parts = new JSONObject(s.next()).getJSONArray("candidates")
+                            .getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+                    StringBuilder text = new StringBuilder();
+                    for (int i = 0; i < parts.length(); i++)
+                        if (!parts.getJSONObject(i).optBoolean("thought"))
+                            text.append(parts.getJSONObject(i).optString("text"));
+                    return text.toString().trim();
+                }
+            } catch (Exception ignored) {}
+        }
+        throw new Exception(problem);
     }
 
     private static String body(String question) throws Exception {
@@ -92,15 +111,8 @@ final class Ai {
                 + "2) Действие из списка, первая строка: КОМАНДА: и одна из форм: позвони <имя>; ответь; сбрось; "
                 + "включи мой плейлист; выключи музыку; следующий трек; включи фонарик; громкость <число>; "
                 + "будильник на <часы> <минуты>; таймер на <число> минут. "
-                + "3) Всё, что делается внутри приложений: первая строка ШАГИ: дальше по одному шагу в строке: "
-                + "ОТКРОЙ <приложение>; НАЖМИ <надпись на кнопке или имя>; ВВЕДИ <текст>; "
-                + "ЛИСТАЙ вниз|вверх|влево|вправо; НАЗАД; ДОМОЙ; ЖДИ. "
-                + "Экрана ты не видишь, надписи называй так, как они обычно выглядят. "
-                + "Если нужное приложение уже открыто, не пиши ОТКРОЙ. Сейчас открыто: " + PlayService.currentApp() + ". "
-                + "Пример, чат Кости в Телеграме: ОТКРОЙ Telegram, НАЖМИ Поиск, ВВЕДИ Костя, НАЖМИ Костя. "
-                + "Нажимать Отправить можно только если пользователь прямо попросил отправить, "
-                + "и тогда после открытия чата: НАЖМИ Сообщение, ВВЕДИ <текст>, НАЖМИ Отправить. "
-                + "Никогда не планируй оплату, переводы, покупки и удаление.";
+                + "3) Всё, что нужно делать внутри приложений или на экране (открыть чат или сообщения, нажать, "
+                + "найти, написать, листать): ответь одним словом ЭКРАН.";
         return new JSONObject()
                 .put("system_instruction", new JSONObject().put("parts",
                         new JSONArray().put(new JSONObject().put("text", system))))

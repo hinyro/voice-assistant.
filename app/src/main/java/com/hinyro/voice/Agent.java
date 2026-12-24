@@ -17,7 +17,7 @@ final class Agent {
                 && Apps.find(c, s.substring(s.indexOf(' ') + 1)) != null;
     }
 
-    static boolean isSteps(String reply) {
-        return reply.startsWith("ШАГИ:");
+    static boolean isScreen(String reply) {
+        return reply.startsWith("ЭКРАН:");
     }
 }

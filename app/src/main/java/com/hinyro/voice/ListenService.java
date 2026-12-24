@@ -168,17 +168,15 @@ public class ListenService extends Service implements RecognitionListener {
             return;
         }
         awakeUntil = SystemClock.elapsedRealtime() + WINDOW;
+        Operator.stop();
         String direct = Quick.run(this, command);
         if (direct != null) { Voice.say(this, direct); return; }
         if (Agent.simple(this, command)) { execute(command); return; }
         String question = command;
         Ai.ask(this, question, reply -> {
             if (destroyed) return;
-            if (Agent.isSteps(reply)) {
-                if (PlayService.enabled()) {
-                    Voice.say(this, "Выполняю");
-                    PlayService.run(reply.substring(5).trim().split("\n"));
-                } else Voice.say(this, "Включите Джарвиса в специальных возможностях");
+            if (Agent.isScreen(reply)) {
+                Operator.start(this, reply.substring(6));
             } else if (reply.startsWith("КОМАНДА:"))
                 execute(Text.clean(Text.norm(reply.substring(8))));
             else Voice.say(this, reply);

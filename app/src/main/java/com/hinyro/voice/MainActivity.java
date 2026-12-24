@@ -251,15 +251,14 @@ public class MainActivity extends Activity {
     }
 
     private void reply(String answer) {
-        if (Agent.isSteps(answer)) {
+        if (Agent.isScreen(answer)) {
             if (!PlayService.enabled()) {
                 say("Для этого включите Джарвиса в специальных возможностях");
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 return;
             }
             moveTaskToBack(true);
-            say("Выполняю");
-            PlayService.run(answer.substring(5).trim().split("\n"));
+            Operator.start(this, answer.substring(6));
             return;
         }
         if (answer.startsWith("КОМАНДА:")) run(answer.substring(8).trim(), false);
@@ -267,6 +266,7 @@ public class MainActivity extends Activity {
     }
 
     private void run(String spoken, boolean askAi) {
+        if (askAi) Operator.stop();
         String s = Text.clean(Text.norm(spoken));
         status.setText("Ты сказал: " + spoken);
         try {
